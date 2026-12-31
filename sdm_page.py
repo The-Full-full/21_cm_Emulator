@@ -526,6 +526,7 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
                         min_value=lo,
                         max_value=hi,
                         step=float((hi - lo) / 100.0),
+                        format="%.4f" if key in ("OMm", "hlittle") else "%.2f",
                         help=help_txt,
                         key=s_key,
                     )
@@ -533,15 +534,14 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
             # Derived baryon density formatted cleanly in LaTeX
             omega_b = 0.02242 / (params["hlittle"] ** 2)
             st.markdown(
-                rf"<div style='font-size: 0.85rem; color: #94a3b8; margin-top: 10px;'>"
-                rf"Derived (Planck $\Omega_b h^2$):</div>",
+                "<div style='font-size: 0.85rem; color: #94a3b8; margin-top: 10px;'>"
+                "Derived (Planck &Omega;<sub>b</sub><i>h</i><sup>2</sup>):</div>",
                 unsafe_allow_html=True,
             )
             st.latex(rf"\small \Omega_b = \frac{{0.02242}}{{h^2}} = {omega_b:.5f}")
 
     # ---------------- BUILD EXACT INPUT VECTOR IN EMULATOR ORDER ----------------
     theta_tuple = tuple(round(float(params[name]), 8) for name in emu.param_names)
-    edge_params = emu.near_edge(np.asarray(theta_tuple))
 
     # ---------------- RIGHT COLUMN: 3 FAST INTERACTIVE PLOTLY GRAPHS ----------------
     with col_graphs:
@@ -593,7 +593,6 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
         ps_hi = np.where(ps_on, np.maximum(out["ps"]["hi"][0][:, k_idx], 1e-3), np.nan)
 
         # Build plain-dict Plotly figure (~2 ms)
-        t_plot0 = time.perf_counter()
         fig_dict = _build_sdm_plotly_dict(
             z_nodes=z_nodes, z_ps=z_ps,
             tb_data=tb_data, tb_lo=tb_lo, tb_hi=tb_hi,
@@ -605,20 +604,13 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
             z_primary=z_primary,
             show_bands=show_bands,
         )
-        plot_ms = (time.perf_counter() - t_plot0) * 1e3
 
-        # Clean scientific readout bar
-        edge_note = (
-            f"<span style='color:#fbbf24;'>Near prior edge: {', '.join(edge_params)}</span>"
-            if edge_params
-            else f"<span style='color:#94a3b8;'>Inference: {out['_ms']:.1f} ms &nbsp;|&nbsp; Plot: {plot_ms:.1f} ms</span>"
-        )
+        # Clean scientific readout bar (τ_reio and min δTb only)
         st.markdown(
             f"<div class='sdm-readout'>"
             f"<span>&tau;<sub>reio</sub> = <b>{tau_mean:.4f}</b> "
             f"<small style='color:#94a3b8;'>[{tau_lo:.4f}, {tau_hi:.4f}]</small></span>"
             f"<span>min &delta;T<sub>b</sub> = <b>{np.min(tb_data):.1f} mK</b></span>"
-            f"{edge_note}"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -667,20 +659,28 @@ def render_sdm_page():
     ranges = emu.param_ranges
 
     st.markdown(
-        "<div style='text-align: center; font-size: 1.5rem; font-weight: 500; "
-        "margin-top: 10px; margin-bottom: 18px;'>"
+        "<div style='text-align: center; font-size: 2.05rem; font-weight: 700; "
+        "color: #f8fafc; margin-top: 12px; margin-bottom: 18px;'>"
         "Probing Scattering Dark Matter with the 21-cm Global Signal &amp; Power Spectrum</div>",
         unsafe_allow_html=True,
     )
-    st.write(
-        "Velocity-dependent scattering between dark matter and baryons "
-        "(σ ∝ v⁻⁴) introduces a new thermal and momentum-exchange channel during "
-        "the Dark Ages and Cosmic Dawn. Adjust the dark matter, astrophysical, and "
-        "cosmological parameters below to explore their real-time imprint on the "
-        "21-cm global signal, power spectrum, and IGM thermal history."
+    st.markdown(
+        "<p style='font-size: 1.02rem; line-height: 1.65; color: #e2e8f0; margin-bottom: 6px;'>"
+        "Velocity-dependent scattering between dark matter and baryons (&sigma; &prop; v<sup>&minus;4</sup>) "
+        "introduces a new thermal and momentum-exchange channel during the Dark Ages and Cosmic Dawn.<br>"
+        "Adjust the dark matter, astrophysical, and cosmological parameters below to explore their real-time "
+        "imprint on the 21-cm global signal, power spectrum, and IGM thermal history.</p>",
+        unsafe_allow_html=True,
     )
-
-    st.subheader("Interactive Parameter Exploration", anchor=False)
+    st.markdown(
+        "<hr style='border: none; border-top: 1px solid rgba(255, 255, 255, 0.22); margin: 18px 0 14px 0;'>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        "<div style='font-size: 1.35rem; font-weight: 600; color: #e2e8f0; margin: 0 0 10px 0;'>"
+        "Interactive Parameter Exploration</div>",
+        unsafe_allow_html=True,
+    )
     _render_sdm_explorer(emu, ranges)
 
     # ---------------- BOTTOM 1: SCIENTIFIC EXPLANATION FIRST ----------------
