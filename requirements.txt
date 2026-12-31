@@ -2,7 +2,7 @@
 streamlit==1.54.0
 
 #Data manipulation and mathematical operations
-numpy
+numpy>=2.1,<2.3
 pandas
 
 #Plotting and visualization
