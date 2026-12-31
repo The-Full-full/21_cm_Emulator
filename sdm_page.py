@@ -3,18 +3,15 @@ Scattering Dark Matter (SDM) Emulator Page
 ------------------------------------------
 Interactive 8D SDM + 21-cm Power Spectrum emulator powered by ONNX Runtime
 (trained on 9,985 21cmFirstCLASS simulations; Torch-free for Streamlit Cloud).
+Uses plain-dict Plotly figures + @st.fragment for near-instant slider updates.
 """
 
 import os
 import time
 import numpy as np
-import matplotlib.pyplot as plt
-import plotly.graph_objects as go
 import streamlit as st
 
 from sdmemu.runtime import Emulator
-from scipy.ndimage import gaussian_filter1d
-from scipy.interpolate import PchipInterpolator
 
 # -------------------------------------------------------------------------
 # 1. BUNDLE PATH & CACHED ONNX LOADER / INFERENCE
@@ -208,52 +205,304 @@ div[data-testid="stSelectbox"] svg {
 
 
 # -------------------------------------------------------------------------
-# 4. MAIN PAGE RENDERER (called from app.py)
+# 4. FAST PLAIN-DICT PLOTLY BUILDERS (no go.Figure Pydantic overhead)
 # -------------------------------------------------------------------------
-def _smooth_curve(x_vals, y_vals, sigma: float = 0.8, n_dense: int = 400):
-    """Gentle Gaussian smoothing + shape-preserving PCHIP upsampling for smooth plotting."""
-    y_arr = np.asarray(y_vals, dtype=np.float64)
-    if sigma > 0:
-        y_arr = gaussian_filter1d(y_arr, sigma=sigma, mode="nearest")
-    order = np.argsort(x_vals)
-    x_s, y_s = np.asarray(x_vals)[order], y_arr[order]
-    x_dense = np.linspace(x_s[0], x_s[-1], n_dense)
-    y_dense = PchipInterpolator(x_s, y_s)(x_dense)
-    return x_dense, y_dense
+def _finite_list(arr) -> list:
+    """Convert numeric array to JSON-safe Python list (NaN/Inf -> None)."""
+    a = np.asarray(arr, dtype=np.float64)
+    return [float(v) if np.isfinite(v) else None for v in a]
 
-def render_sdm_page():
-    st.markdown(SDM_PAGE_CSS, unsafe_allow_html=True)
 
-    # Check that the ONNX bundle exists before rendering
-    if not os.path.exists(os.path.join(SDM_BUNDLE_DIR, "config.json")):
-        st.error(f"SDM ONNX bundle not found at `{SDM_BUNDLE_DIR}`. Please copy bundles/sdm_v1 first.")
-        st.stop()
+def _band_xy(x, lo, hi) -> tuple[list[float], list[float]]:
+    """Build closed polygon lists skipping non-finite points (e.g. post-reionization PS)."""
+    xa = np.asarray(x, dtype=np.float64)
+    la = np.asarray(lo, dtype=np.float64)
+    ha = np.asarray(hi, dtype=np.float64)
+    m = np.isfinite(xa) & np.isfinite(la) & np.isfinite(ha)
+    if not np.any(m):
+        return [], []
+    xv = xa[m].tolist()
+    lv = la[m].tolist()
+    hv = ha[m].tolist()
+    return xv + xv[::-1], hv + lv[::-1]
 
-    emu = load_sdm_emulator(SDM_BUNDLE_DIR)
-    ranges = emu.param_ranges
 
-    # Subtitle & intro
-    st.markdown(
-        "<div style='text-align: center; font-size: 1.5rem; font-weight: 500; "
-        "margin-top: 10px; margin-bottom: 18px;'>"
-        "Probing Scattering Dark Matter with the 21-cm Global Signal &amp; Power Spectrum</div>",
-        unsafe_allow_html=True,
-    )
-    st.write(
-        "Velocity-dependent scattering between dark matter and baryons "
-        "(σ ∝ v⁻⁴) introduces a new thermal and momentum-exchange channel during "
-        "the Dark Ages and Cosmic Dawn. Adjust the dark matter, astrophysical, and "
-        "cosmological parameters below to explore their real-time imprint on the "
-        "21-cm global signal, power spectrum, and IGM thermal history."
-    )
+def _build_sdm_plotly_dict(
+    z_nodes: np.ndarray,
+    z_ps: np.ndarray,
+    tb_data: np.ndarray,
+    tb_lo: np.ndarray,
+    tb_hi: np.ndarray,
+    ps_mean: np.ndarray,
+    ps_lo: np.ndarray,
+    ps_hi: np.ndarray,
+    tk_data: np.ndarray,
+    tk_lo: np.ndarray,
+    tk_hi: np.ndarray,
+    ts_data: np.ndarray,
+    ts_lo: np.ndarray,
+    ts_hi: np.ndarray,
+    tcmb_data: np.ndarray,
+    k_val: float,
+    z_primary: bool = False,
+    show_bands: bool = True,
+) -> dict:
+    """Build a 3-panel stacked Plotly figure as a plain dict with dual top/bottom axes."""
+    freq_nodes = 1420.4 / (1.0 + z_nodes)
+    freq_ps = 1420.4 / (1.0 + z_ps)
+    freq_min = 1420.4 / (1.0 + 35.2)
+    freq_max = 1420.4 / (1.0 + 6.0)
 
-    st.subheader("Interactive Parameter Exploration", anchor=False)
+    if z_primary:
+        x_glob, x_ps = z_nodes, z_ps
+        c_glob, c_ps = freq_nodes, freq_ps
+        x_range = [6.0, 35.2]
+        bot_title = "Redshift (z)"
+        top_title = "Frequency (MHz)"
+        top_vals = [(1420.4 / f) - 1.0 for f in (200, 160, 120, 100, 80, 60, 50, 40)]
+        top_text = ["200", "160", "120", "100", "80", "60", "50", "40"]
+        hover_x = "z = %{x:.2f}  |  ν = %{customdata:.1f} MHz"
+    else:
+        x_glob, x_ps = freq_nodes, freq_ps
+        c_glob, c_ps = z_nodes, z_ps
+        x_range = [freq_max, freq_min]
+        bot_title = "Frequency (MHz)"
+        top_title = "Redshift (z)"
+        top_vals = [1420.4 / (1.0 + z) for z in (7, 8, 10, 12, 15, 20, 25, 30, 35)]
+        top_text = ["7", "8", "10", "12", "15", "20", "25", "30", "35"]
+        hover_x = "ν = %{x:.1f} MHz  |  z = %{customdata:.2f}"
+
+    x_glob_l = _finite_list(x_glob)
+    x_ps_l = _finite_list(x_ps)
+    c_glob_l = _finite_list(c_glob)
+    c_ps_l = _finite_list(c_ps)
+
+    # Exact Y-axis ranges matching the Matplotlib version
+    tb_min_val = float(np.min(tb_data))
+    tb_max_val = float(np.max(tb_data))
+    tb_yrange = [min(-250.0, tb_min_val * 1.15), max(50.0, tb_max_val * 1.2 + 10.0)]
+
+    valid_ps = ps_mean[np.isfinite(ps_mean)]
+    ps_top = max(1e4, float(np.max(valid_ps)) * 3.0) if valid_ps.size else 1e4
+    ps_yrange_log = [-2.0, float(np.log10(ps_top))]
+
+    tk_top = max(1e4, float(np.max(tk_data)) * 2.0)
+    tk_yrange_log = [-2.0, float(np.log10(tk_top))]
+
+    data = []
+
+    # --- Panel 1: Global 21-cm Signal (δTb) ---
+    if show_bands:
+        bx, by = _band_xy(x_glob, tb_lo, tb_hi)
+        if bx:
+            data.append({
+                "type": "scatter", "x": bx, "y": by, "fill": "toself",
+                "fillcolor": "rgba(138, 43, 226, 0.25)", "line": {"width": 0},
+                "showlegend": False, "hoverinfo": "skip", "xaxis": "x", "yaxis": "y",
+            })
+    data.append({
+        "type": "scatter", "x": x_glob_l, "y": _finite_list(tb_data), "customdata": c_glob_l,
+        "mode": "lines", "line": {"color": "#8A2BE2", "width": 2.5},
+        "name": "Brightness Temperature (δT<sub>b</sub>)",
+        "hovertemplate": f"{hover_x}<br>δT<sub>b</sub> = %{{y:.2f}} mK<extra></extra>",
+        "xaxis": "x", "yaxis": "y", "legend": "legend",
+    })
+
+    # --- Panel 2: 21-cm Power Spectrum (Δ²₂₁) ---
+    if show_bands:
+        bx, by = _band_xy(x_ps, ps_lo, ps_hi)
+        if bx:
+            data.append({
+                "type": "scatter", "x": bx, "y": by, "fill": "toself",
+                "fillcolor": "rgba(100, 149, 237, 0.25)", "line": {"width": 0},
+                "showlegend": False, "hoverinfo": "skip", "xaxis": "x2", "yaxis": "y2",
+            })
+    data.append({
+        "type": "scatter", "x": x_ps_l, "y": _finite_list(ps_mean), "customdata": c_ps_l,
+        "mode": "lines+markers", "connectgaps": False,
+        "line": {"color": "#6495ED", "width": 2.5}, "marker": {"size": 5, "color": "#6495ED"},
+        "name": f"Δ²<sub>21</sub>(z, k = {k_val:.3f} Mpc<sup>−1</sup>)",
+        "hovertemplate": f"{hover_x}<br>Δ²<sub>21</sub> = %{{y:.3g}} mK²<extra></extra>",
+        "xaxis": "x2", "yaxis": "y2", "legend": "legend2",
+    })
+
+    # --- Panel 3: Thermal History (Tk, Ts, Tcmb) ---
+    if show_bands:
+        bx, by = _band_xy(x_glob, np.maximum(tk_lo, 1e-3), tk_hi)
+        if bx:
+            data.append({
+                "type": "scatter", "x": bx, "y": by, "fill": "toself",
+                "fillcolor": "rgba(239, 68, 68, 0.18)", "line": {"width": 0},
+                "showlegend": False, "hoverinfo": "skip", "xaxis": "x3", "yaxis": "y3",
+            })
+        bx, by = _band_xy(x_glob, np.maximum(ts_lo, 1e-3), ts_hi)
+        if bx:
+            data.append({
+                "type": "scatter", "x": bx, "y": by, "fill": "toself",
+                "fillcolor": "rgba(249, 115, 22, 0.18)", "line": {"width": 0},
+                "showlegend": False, "hoverinfo": "skip", "xaxis": "x3", "yaxis": "y3",
+            })
+    data.append({
+        "type": "scatter", "x": x_glob_l, "y": _finite_list(tk_data), "customdata": c_glob_l,
+        "mode": "lines", "line": {"color": "#ef4444", "width": 2.0},
+        "name": "T<sub>k</sub> (Gas Temp)",
+        "hovertemplate": f"{hover_x}<br>T<sub>k</sub> = %{{y:.2f}} K<extra></extra>",
+        "xaxis": "x3", "yaxis": "y3", "legend": "legend3",
+    })
+    data.append({
+        "type": "scatter", "x": x_glob_l, "y": _finite_list(ts_data), "customdata": c_glob_l,
+        "mode": "lines", "line": {"color": "#f97316", "width": 2.0},
+        "name": "T<sub>s</sub> (Spin Temp)",
+        "hovertemplate": f"{hover_x}<br>T<sub>s</sub> = %{{y:.2f}} K<extra></extra>",
+        "xaxis": "x3", "yaxis": "y3", "legend": "legend3",
+    })
+    data.append({
+        "type": "scatter", "x": x_glob_l, "y": _finite_list(tcmb_data), "customdata": c_glob_l,
+        "mode": "lines", "line": {"color": "#ffffff", "width": 2.0, "dash": "dash"},
+        "name": "T<sub>CMB</sub>",
+        "hovertemplate": f"{hover_x}<br>T<sub>CMB</sub> = %{{y:.2f}} K<extra></extra>",
+        "xaxis": "x3", "yaxis": "y3", "legend": "legend3",
+    })
+
+    # Invisible anchor traces so Plotly always draws the top secondary axes
+    for x_ax, y_ax, y_ref in (("x4", "y", 0.0), ("x5", "y2", 1.0), ("x6", "y3", 1.0)):
+        data.append({
+            "type": "scatter", "x": x_range, "y": [y_ref, y_ref],
+            "mode": "lines", "opacity": 0.0, "line": {"width": 0},
+            "showlegend": False, "hoverinfo": "skip", "xaxis": x_ax, "yaxis": y_ax,
+        })
+
+    # Shared axis styling helpers
+    axis_frame = {
+        "showline": True, "linewidth": 1, "linecolor": "rgba(255,255,255,0.75)",
+        "tickfont": {"color": "white", "size": 10},
+        "color": "white",
+        "fixedrange": True,
+    }
+    grid_style = {
+        "showgrid": True, "gridcolor": "rgba(255,255,255,0.18)",
+        "gridwidth": 1, "griddash": "dash",
+        "zeroline": False,
+    }
+
+    def bot_xaxis(y_anchor: str) -> dict:
+        return {
+            **axis_frame, **grid_style,
+            "anchor": y_anchor, "domain": [0.0, 1.0], "range": x_range,
+            "title": {"text": bot_title, "standoff": 4, "font": {"color": "white", "size": 11}},
+            "ticks": "outside", "tickcolor": "rgba(255,255,255,0.75)",
+        }
+
+    def top_xaxis(x_overlay: str, y_anchor: str, show_title: bool) -> dict:
+        ax = {
+            **axis_frame,
+            "overlaying": x_overlay, "anchor": y_anchor, "side": "top",
+            "range": x_range, "showgrid": False, "zeroline": False,
+            "tickmode": "array", "tickvals": top_vals, "ticktext": top_text,
+            "ticks": "outside", "tickcolor": "rgba(255,255,255,0.75)",
+        }
+        if show_title:
+            ax["title"] = {"text": top_title, "standoff": 4, "font": {"color": "white", "size": 11}}
+        return ax
+
+    def legend_cfg(y_bottom: float) -> dict:
+        return {
+            "x": 0.99, "y": y_bottom, "xanchor": "right", "yanchor": "bottom",
+            "bgcolor": "rgba(15, 23, 42, 0.72)",
+            "bordercolor": "rgba(255, 255, 255, 0.25)", "borderwidth": 1,
+            "font": {"color": "white", "size": 10.5},
+        }
+
+    layout = {
+        "autosize": True,
+        "height": 995,
+        "margin": {"l": 62, "r": 14, "t": 42, "b": 42},
+        "paper_bgcolor": "rgba(0,0,0,0)",
+        "plot_bgcolor": "rgba(0,0,0,0.22)",
+        "font": {"color": "white"},
+        "hovermode": "closest",
+        "dragmode": False,
+        "showlegend": True,
+        # Bottom primary axes
+        "xaxis": bot_xaxis("y"),
+        "xaxis2": bot_xaxis("y2"),
+        "xaxis3": bot_xaxis("y3"),
+        # Top secondary axes
+        "xaxis4": top_xaxis("x", "y", True),
+        "xaxis5": top_xaxis("x2", "y2", False),
+        "xaxis6": top_xaxis("x3", "y3", False),
+        # Three stacked Y axes (~294 px tall each, ~73 px clean gap for dual ticks)
+        "yaxis": {
+            **axis_frame, **grid_style,
+            "domain": [0.71, 0.99], "range": tb_yrange, "mirror": True,
+            "title": {"text": "δT<sub>b</sub> [mK]", "font": {"color": "white", "size": 11.5}},
+            "ticks": "outside", "tickcolor": "rgba(255,255,255,0.75)",
+        },
+        "yaxis2": {
+            **axis_frame, **grid_style,
+            "domain": [0.36, 0.64], "type": "log", "range": ps_yrange_log, "mirror": True,
+            "title": {"text": "Δ²<sub>21</sub> [mK²]", "font": {"color": "white", "size": 11.5}},
+            "ticks": "outside", "tickcolor": "rgba(255,255,255,0.75)",
+        },
+        "yaxis3": {
+            **axis_frame, **grid_style,
+            "domain": [0.02, 0.30], "type": "log", "range": tk_yrange_log, "mirror": True,
+            "title": {"text": "Temperature [K]", "font": {"color": "white", "size": 11.5}},
+            "ticks": "outside", "tickcolor": "rgba(255,255,255,0.75)",
+        },
+        # Dashed zero line on δTb panel
+        "shapes": [{
+            "type": "line", "xref": "x", "yref": "y",
+            "x0": x_range[0], "x1": x_range[1], "y0": 0, "y1": 0,
+            "line": {"color": "rgba(255,255,255,0.5)", "width": 1.2, "dash": "dash"},
+        }],
+        "legend": legend_cfg(0.72),
+        "legend2": legend_cfg(0.37),
+        "legend3": legend_cfg(0.03),
+    }
+
+    return {"data": data, "layout": layout}
+
+
+def _build_heatmap_dict(ps_2d: np.ndarray, k_ps: np.ndarray, z_ps: np.ndarray) -> dict:
+    """Build a plain-dict 2D Plotly heatmap for log10(Δ²₂₁(z, k))."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        log_z = np.where(np.isfinite(ps_2d), np.log10(np.maximum(ps_2d, 1e-30)), np.nan)
+    z_list = [[float(v) if np.isfinite(v) else None for v in row] for row in log_z]
+    return {
+        "data": [{
+            "type": "heatmap",
+            "z": z_list,
+            "x": _finite_list(k_ps),
+            "y": _finite_list(z_ps),
+            "colorscale": "Viridis",
+            "colorbar": {"title": {"text": "log₁₀ Δ² [mK²]", "font": {"color": "white"}}},
+            "hovertemplate": "k = %{x:.3f} Mpc⁻¹<br>z = %{y:.2f}<br>log₁₀ Δ² = %{z:.2f}<extra></extra>",
+        }],
+        "layout": {
+            "height": 340,
+            "paper_bgcolor": "rgba(0,0,0,0)",
+            "plot_bgcolor": "rgba(0,0,0,0.4)",
+            "font": {"color": "white"},
+            "margin": {"l": 60, "r": 20, "t": 20, "b": 48},
+            "dragmode": False,
+            "xaxis": {"type": "log", "title": {"text": "k [Mpc⁻¹]"}, "color": "white", "fixedrange": True},
+            "yaxis": {"title": {"text": "Redshift z"}, "color": "white", "fixedrange": True},
+        },
+    }
+
+
+# -------------------------------------------------------------------------
+# 5. INTERACTIVE EXPLORER FRAGMENT (only this block reruns on slider move)
+# -------------------------------------------------------------------------
+@st.fragment
+def _render_sdm_explorer(emu: Emulator, ranges: dict):
     col_controls, col_graphs = st.columns([1, 3], gap="medium")
 
     # ---------------- LEFT COLUMN: 8 GROUPED PARAMETERS ----------------
     params = {}
     with col_controls:
-        with st.container(height=690):
+        with st.container(height=865):
             st.subheader("Parameters", anchor=False)
 
             if st.button("Reset Parameters", key="sdm_reset_btn"):
@@ -294,11 +543,10 @@ def render_sdm_page():
     theta_tuple = tuple(round(float(params[name]), 8) for name in emu.param_names)
     edge_params = emu.near_edge(np.asarray(theta_tuple))
 
-    # ---------------- RIGHT COLUMN: 3 REAL STACKED GRAPHS ----------------
+    # ---------------- RIGHT COLUMN: 3 FAST INTERACTIVE PLOTLY GRAPHS ----------------
     with col_graphs:
         st.subheader("Global Signal, Power Spectrum & Thermal History", anchor=False)
 
-        # Compact single-row toolbar using the exact 11 simulated k_ps bins
         k_ps = emu.k_ps
         default_k_idx = int(np.argmin(np.abs(k_ps - 0.23)))
         c_axis, c_k, c_band = st.columns([1.4, 1.15, 0.85], vertical_alignment="center")
@@ -320,7 +568,7 @@ def render_sdm_page():
         with c_band:
             show_bands = st.toggle("Show ±1σ Band", value=True, key="sdm_show_bands")
 
-        # Run REAL ONNX inference (~5 ms)
+        # Run cached ONNX inference (~5-8 ms)
         out = run_sdm_prediction(SDM_BUNDLE_DIR, theta_tuple, n_sigma=1.0)
         z_nodes = out["z_nodes"]
         z_ps = out["z_ps"]
@@ -338,17 +586,32 @@ def render_sdm_page():
         tau_lo = float(out["tau"]["lo"][0])
         tau_hi = float(out["tau"]["hi"][0])
 
-        # Power spectrum slice at chosen k_idx (mask post-reionization zeros with NaN for log plot)
+        # Power spectrum slice at chosen k_idx (mask post-reionization zeros with NaN)
         ps_on = out["ps"]["on"][0][:, k_idx]
         ps_mean = np.where(ps_on, np.maximum(out["ps"]["mean"][0][:, k_idx], 1e-3), np.nan)
         ps_lo = np.where(ps_on, np.maximum(out["ps"]["lo"][0][:, k_idx], 1e-3), np.nan)
         ps_hi = np.where(ps_on, np.maximum(out["ps"]["hi"][0][:, k_idx], 1e-3), np.nan)
 
+        # Build plain-dict Plotly figure (~2 ms)
+        t_plot0 = time.perf_counter()
+        fig_dict = _build_sdm_plotly_dict(
+            z_nodes=z_nodes, z_ps=z_ps,
+            tb_data=tb_data, tb_lo=tb_lo, tb_hi=tb_hi,
+            ps_mean=ps_mean, ps_lo=ps_lo, ps_hi=ps_hi,
+            tk_data=tk_data, tk_lo=tk_lo, tk_hi=tk_hi,
+            ts_data=ts_data, ts_lo=ts_lo, ts_hi=ts_hi,
+            tcmb_data=tcmb_data,
+            k_val=float(k_ps[k_idx]),
+            z_primary=z_primary,
+            show_bands=show_bands,
+        )
+        plot_ms = (time.perf_counter() - t_plot0) * 1e3
+
         # Clean scientific readout bar
         edge_note = (
             f"<span style='color:#fbbf24;'>Near prior edge: {', '.join(edge_params)}</span>"
             if edge_params
-            else f"<span style='color:#94a3b8;'>Inference: {out['_ms']:.1f} ms</span>"
+            else f"<span style='color:#94a3b8;'>Inference: {out['_ms']:.1f} ms &nbsp;|&nbsp; Plot: {plot_ms:.1f} ms</span>"
         )
         st.markdown(
             f"<div class='sdm-readout'>"
@@ -360,130 +623,65 @@ def render_sdm_page():
             unsafe_allow_html=True,
         )
 
-        # X-axis coordinates (Global on 84 z_nodes, Power Spectrum on 15 z_ps)
-        freq_nodes = 1420.4 / (1.0 + z_nodes)
-        freq_ps = 1420.4 / (1.0 + z_ps)
-        freq_min = 1420.4 / (1.0 + 35.2)
-        freq_max = 1420.4 / (1.0 + 6.0)
-
-        if z_primary:
-            x_glob, x_ps = z_nodes, z_ps
-            x_min, x_max = 35.2, 6.0
-        else:
-            x_glob, x_ps = freq_nodes, freq_ps
-            x_min, x_max = freq_min, freq_max
-
-        def freq_to_z(f):
-            return (1420.4 / f) - 1.0
-
-        def z_to_freq(z):
-            return 1420.4 / (1.0 + z)
-
-        with st.container(height=590):
-            fig, (ax1, ax2, ax3) = plt.subplots(
-                3, 1, figsize=(12, 14), sharex=False,
-                gridspec_kw={"height_ratios": [1, 1, 1]},
+        _locked_cfg = {
+            "displaylogo": False,
+            "responsive": True,
+            "scrollZoom": False,
+            "modeBarButtonsToRemove": [
+                "zoom2d", "pan2d", "select2d", "lasso2d",
+                "zoomIn2d", "zoomOut2d", "autoScale2d", "resetScale2d",
+            ],
+        }
+        with st.container(height=680):
+            st.plotly_chart(
+                fig_dict,
+                width="stretch",
+                theme=None,
+                key="sdm_main_3panel",
+                config=_locked_cfg,
             )
-
-            # --- Plot 1: Global 21-cm Signal (δTb) ---
-            x_tb_s, tb_s = _smooth_curve(x_glob, tb_data, sigma=0.8)
-            if show_bands:
-                _, tb_lo_s = _smooth_curve(x_glob, tb_lo, sigma=0.8)
-                _, tb_hi_s = _smooth_curve(x_glob, tb_hi, sigma=0.8)
-                ax1.fill_between(x_tb_s, tb_lo_s, tb_hi_s, color="BlueViolet", alpha=0.25)
-            ax1.plot(
-                x_tb_s, tb_s, color="BlueViolet", linewidth=2.5,
-                label=r"$\rm{Brightness \,\, Temperature} \,\, (\delta T_b)$",
-            )
-            ax1.set_ylabel(r"$\delta T_b \,\, [\rm{mK}]$", fontsize=12)
-            ax1.set_xlim(x_max, x_min)
-            tb_min_val = float(np.min(tb_data))
-            ax1.set_ylim(min(-250.0, tb_min_val * 1.15), max(50.0, float(np.max(tb_data)) * 1.2 + 10.0))
-            ax1.axhline(y=0, color="white", linestyle="--", alpha=0.5)
-            ax1.grid(True, which="both", linestyle="--", alpha=0.3)
-            ax1.legend(loc="lower right")
-
-            # --- Plot 2: 21-cm Power Spectrum (Δ²₂₁) ---
-            if show_bands:
-                ax2.fill_between(x_ps, ps_lo, ps_hi, color="CornflowerBlue", alpha=0.25)
-            ax2.semilogy(
-                x_ps, ps_mean, color="CornflowerBlue", linewidth=2.5, marker="o", markersize=4,
-                label=rf"$\Delta^2_{{21}}(z,\, k = {k_ps[k_idx]:.3f}\ \mathrm{{Mpc}}^{{-1}})$",
-            )
-            ax2.set_ylabel(r"$\Delta^2_{21} \,\, [\rm{mK}^2]$", fontsize=12)
-            ax2.set_xlim(x_max, x_min)
-            valid_ps = ps_mean[np.isfinite(ps_mean)]
-            ps_top = max(1e4, float(np.max(valid_ps)) * 3.0) if valid_ps.size else 1e4
-            ax2.set_ylim(1e-2, ps_top)
-            ax2.grid(True, which="major", linestyle="--", alpha=0.3)
-            ax2.legend(loc="lower right")
-
-            # --- Plot 3: Thermal History (Tk, Ts, Tcmb) ---
-            if show_bands:
-                ax3.fill_between(x_glob, np.maximum(tk_lo, 1e-3), tk_hi, color="red", alpha=0.18)
-                ax3.fill_between(x_glob, np.maximum(ts_lo, 1e-3), ts_hi, color="orange", alpha=0.18)
-            ax3.semilogy(x_glob, tk_data, color="red", linewidth=2, label=r"$T_k \,\, \rm{(Gas \,\, Temp)}$")
-            ax3.semilogy(x_glob, ts_data, color="orange", linewidth=2, label=r"$T_s \,\, \rm{(Spin \,\, Temp)}$")
-            ax3.semilogy(x_glob, tcmb_data, color="white", linestyle="--", linewidth=2, label=r"$T_{\rm{cmb}}$")
-            ax3.set_ylabel(r"$\rm{Temperature \,\, [K]}$", fontsize=12)
-            ax3.set_xlim(x_max, x_min)
-            ax3.set_ylim(1e-2, max(1e4, float(np.max(tk_data)) * 2.0))
-            ax3.grid(True, which="major", linestyle="--", alpha=0.3)
-            ax3.legend(loc="lower right")
-
-            # Dual top/bottom axes + dark theme styling
-            fig.patch.set_alpha(0.0)
-            for ax in (ax1, ax2, ax3):
-                if z_primary:
-                    ax.set_xlabel(r"$\rm{Redshift} \,\, (z)$", fontsize=12)
-                    secax = ax.secondary_xaxis("top", functions=(z_to_freq, freq_to_z))
-                    if ax is ax1:
-                        secax.set_xlabel(r"$\rm{Frequency} \,\, (\rm{MHz})$", fontsize=12, labelpad=10)
-                else:
-                    ax.set_xlabel(r"$\rm{Frequency} \,\, (\rm{MHz})$", fontsize=12)
-                    secax = ax.secondary_xaxis("top", functions=(freq_to_z, z_to_freq))
-                    if ax is ax1:
-                        secax.set_xlabel(r"$\rm{Redshift} \,\, (z)$", fontsize=12, labelpad=10)
-
-                secax.tick_params(colors="white")
-                secax.xaxis.label.set_color("white")
-                for spine in secax.spines.values():
-                    spine.set_color("white")
-
-                ax.set_facecolor((0, 0, 0, 0.2))
-                ax.tick_params(colors="white")
-                ax.xaxis.label.set_color("white")
-                ax.yaxis.label.set_color("white")
-                for spine in ax.spines.values():
-                    spine.set_color("white")
-
-            plt.subplots_adjust(hspace=0.45)
-            st.pyplot(fig)
-            plt.close(fig)
 
         # Optional collapsible 2D Power Spectrum heatmap (z vs k)
         with st.expander("View Full 2D Power Spectrum Heatmap Δ²₂₁(z, k)"):
             ps_2d = np.where(out["ps"]["on"][0], out["ps"]["mean"][0], np.nan)
-            heat = go.Figure(
-                go.Heatmap(
-                    z=np.log10(np.maximum(ps_2d, 1e-30)),
-                    x=k_ps,
-                    y=z_ps,
-                    colorscale="Viridis",
-                    colorbar=dict(title="log₁₀ Δ² [mK²]"),
-                )
+            st.plotly_chart(
+                _build_heatmap_dict(ps_2d, k_ps, z_ps),
+                width="stretch",
+                theme=None,
+                key="sdm_ps_heatmap",
+                config=_locked_cfg,
             )
-            heat.update_layout(
-                height=340,
-                template="plotly_dark",
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0.4)",
-                margin=dict(l=20, r=20, t=20, b=20),
-                xaxis_title="k [Mpc⁻¹]",
-                yaxis_title="Redshift z",
-            )
-            heat.update_xaxes(type="log")
-            st.plotly_chart(heat, use_container_width=True, key="sdm_ps_heatmap")
+
+
+# -------------------------------------------------------------------------
+# 6. MAIN PAGE RENDERER (called from app.py)
+# -------------------------------------------------------------------------
+def render_sdm_page():
+    st.markdown(SDM_PAGE_CSS, unsafe_allow_html=True)
+
+    if not os.path.exists(os.path.join(SDM_BUNDLE_DIR, "config.json")):
+        st.error(f"SDM ONNX bundle not found at `{SDM_BUNDLE_DIR}`. Please copy bundles/sdm_v1 first.")
+        st.stop()
+
+    emu = load_sdm_emulator(SDM_BUNDLE_DIR)
+    ranges = emu.param_ranges
+
+    st.markdown(
+        "<div style='text-align: center; font-size: 1.5rem; font-weight: 500; "
+        "margin-top: 10px; margin-bottom: 18px;'>"
+        "Probing Scattering Dark Matter with the 21-cm Global Signal &amp; Power Spectrum</div>",
+        unsafe_allow_html=True,
+    )
+    st.write(
+        "Velocity-dependent scattering between dark matter and baryons "
+        "(σ ∝ v⁻⁴) introduces a new thermal and momentum-exchange channel during "
+        "the Dark Ages and Cosmic Dawn. Adjust the dark matter, astrophysical, and "
+        "cosmological parameters below to explore their real-time imprint on the "
+        "21-cm global signal, power spectrum, and IGM thermal history."
+    )
+
+    st.subheader("Interactive Parameter Exploration", anchor=False)
+    _render_sdm_explorer(emu, ranges)
 
     # ---------------- BOTTOM 1: SCIENTIFIC EXPLANATION FIRST ----------------
     st.markdown("---")

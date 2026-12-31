@@ -22,3 +22,5 @@ plotly
 
 tf-keras
 requests
+onnxruntime>=1.18
+
