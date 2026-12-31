@@ -71,29 +71,31 @@ SDM_CARDS = [
     {
         "title": "Scattering Cross-Section (<i>&sigma;</i><sub>SDM</sub>)",
         "desc": (
-            "Defined as &minus;log<sub>10</sub>(&sigma;<sub>0</sub> / cm<sup>2</sup>) for a Rutherford-like "
-            "velocity-dependent cross-section &sigma;(v) = &sigma;<sub>0</sub> v<sup>&minus;4</sup>. "
-            "Lower values correspond to stronger baryon&ndash;DM scattering and stronger thermal coupling."
+            "Parameterized as &minus;log<sub>10</sub>(&sigma;<sub>0</sub> / cm<sup>2</sup>) for a Rutherford-like "
+            "velocity-dependent cross-section &sigma;(<i>v</i>) = &sigma;<sub>0</sub> (<i>v</i>/<i>c</i>)<sup>&minus;4</sup>, "
+            "spanning 10<sup>&minus;41</sup> (41.0) down to 10<sup>&minus;44</sup> cm<sup>2</sup> (44.0).<br> "
+            "Lower values correspond to a larger cross-section and stronger baryon&ndash;DM thermal and momentum coupling."
         ),
         "color": "rgba(153, 27, 27, 0.38)",
     },
     {
         "title": "Dark Matter Mass (<i>m</i><sub>&chi;</sub>)",
         "desc": (
-            "Defined as log<sub>10</sub>(<i>m</i><sub>&chi;</sub> / eV), spanning 100 keV (5.0) to 10 GeV (10.0). "
-            "Light particles (<i>m</i><sub>&chi;</sub> &lesssim; 1 GeV) cool the hydrogen gas, whereas heavy "
-            "particles (<i>m</i><sub>&chi;</sub> &gtrsim; 1 GeV) heat it via relative-velocity drag."
+            "Parameterized as log<sub>10</sub>(<i>m</i><sub>&chi;</sub> / eV), spanning 100 keV (5.0) to 10 GeV (10.0).<br>"
+            "Sub-GeV particles (<i>m</i><sub>&chi;</sub> &lesssim; 1 GeV) predominantly cool the baryon gas, whereas "
+            "heavier particles (<i>m</i><sub>&chi;</sub> &gtrsim; few GeV) increasingly heat it via relative-velocity frictional drag."
         ),
-        "color": "rgba(127, 29, 29, 0.42)",
+        "color": "rgba(153, 27, 27, 0.38)",
     },
     {
         "title": "Interacting DM Fraction (<i>f</i><sub>&chi;</sub>)",
         "desc": (
-            "Defined as &minus;log<sub>10</sub>(<i>f</i><sub>&chi;</sub>), spanning 100% (0.0) down to 1% (2.0). "
-            "Sets the fraction of the dark matter budget participating in baryon scattering, scaling both "
-            "the global temperature shift and the 21-cm power spectrum boost."
+            "Parameterized as &minus;log<sub>10</sub>(<i>f</i><sub>&chi;</sub>), spanning 100% (0.0) down to 1% (2.0).<br> "
+            "Sets the fraction of the dark matter budget participating in baryon scattering, modulating both the "
+            "interaction rate and the dark matter heat capacity and thus the depth of the global trough and the "
+            "21-cm power spectrum boost."
         ),
-        "color": "rgba(136, 19, 55, 0.40)",
+        "color": "rgba(153, 27, 27, 0.38)",
     },
 ]
 
@@ -174,10 +176,26 @@ div[data-testid="stSelectbox"] svg {
     padding-bottom: 5px;
     border-bottom: 2px solid rgba(255, 255, 255, 0.3);
 }
+.sdm-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: stretch;
+    margin-bottom: 25px;
+}
+@media (max-width: 850px) {
+    .sdm-cards-grid {
+        grid-template-columns: 1fr;
+    }
+}
 .sdm-param-card {
+    box-sizing: border-box;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
     padding: 20px;
     border-radius: 12px;
-    margin-bottom: 25px;
+    margin-bottom: 0;
     border: 1px solid rgba(255, 255, 255, 0.12);
     min-height: 175px;
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.25);
@@ -666,10 +684,11 @@ def render_sdm_page():
     )
     st.markdown(
         "<p style='font-size: 1.02rem; line-height: 1.65; color: #e2e8f0; margin-bottom: 6px;'>"
-        "Velocity-dependent scattering between dark matter and baryons (&sigma; &prop; v<sup>&minus;4</sup>) "
-        "introduces a new thermal and momentum-exchange channel during the Dark Ages and Cosmic Dawn.<br>"
+        "Could dark matter interact with ordinary matter through more than just gravity?<br>"
+        "The cosmic 21-cm signal opens a unique window into subtle dark matter&ndash;baryon interactions "
+        "during the universe's earliest eras.<br>"
         "Adjust the dark matter, astrophysical, and cosmological parameters below to explore their real-time "
-        "imprint on the 21-cm global signal, power spectrum, and IGM thermal history.</p>",
+        "imprint on the 21-cm global signal, power spectrum, and thermal history of the IGM.</p>",
         unsafe_allow_html=True,
     )
     st.markdown(
@@ -677,7 +696,7 @@ def render_sdm_page():
         unsafe_allow_html=True,
     )
     st.markdown(
-        "<div style='font-size: 1.35rem; font-weight: 600; color: #e2e8f0; margin: 0 0 10px 0;'>"
+        "<div style='text-align: center; font-size: 1.75rem; font-weight: 700; color: #f8fafc; margin: 0 0 14px 0;'>"
         "Interactive Parameter Exploration</div>",
         unsafe_allow_html=True,
     )
@@ -692,11 +711,12 @@ def render_sdm_page():
             <p style="margin-bottom: 0;">
                 In standard &Lambda;CDM cosmology, dark matter interacts with baryons solely through gravity.
                 Models of <b>Scattering Dark Matter (SDM)</b> with a velocity-dependent cross-section
-                (&sigma;(v) = &sigma;<sub>0</sub> v<sup>&minus;4</sup>) allow cold dark matter particles to exchange
-                heat and momentum with neutral hydrogen during the Dark Ages and Cosmic Dawn, when baryon&ndash;DM
-                relative velocities are smallest. Because these relative velocities vary coherently on large scales
-                (~100 Mpc), SDM leaves a distinctive boost in the <b>21-cm power spectrum</b> that helps break
-                degeneracies with astrophysical X-ray heating.
+                (<i>&sigma;</i>(<i>v</i>) = <i>&sigma;</i><sub>0</sub>(<i>v</i>/<i>c</i>)<sup>&minus;4</sup>)
+                allow cold dark matter to exchange heat and momentum with the baryon gas most efficiently
+                during the Dark Ages and Cosmic Dawn, when baryon&ndash;Dark Matter relative velocities reach their minimum.
+                Because these relative velocities vary across the universe, the steep <i>v</i><sup>&minus;4</sup>
+                dependence amplifies them into large spatial temperature fluctuations, leaving a distinctive boost
+                in the <b>21-cm power spectrum</b> that helps break degeneracies with astrophysical X-ray heating.
             </p>
         </div>
         """,
@@ -709,15 +729,11 @@ def render_sdm_page():
         unsafe_allow_html=True,
     )
 
-    card_cols = st.columns(3, gap="medium")
-    for col, card in zip(card_cols, SDM_CARDS):
-        with col:
-            st.markdown(
-                f"""
-                <div class="sdm-param-card" style="background-color: {card['color']};">
-                    <div class="sdm-param-card-title">{card['title']}</div>
-                    <div class="sdm-param-card-desc">{card['desc']}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+    cards_html = "".join(
+        f'<div class="sdm-param-card" style="background-color: {card["color"]};">'
+        f'<div class="sdm-param-card-title">{card["title"]}</div>'
+        f'<div class="sdm-param-card-desc">{card["desc"]}</div>'
+        f'</div>'
+        for card in SDM_CARDS
+    )
+    st.markdown(f'<div class="sdm-cards-grid">{cards_html}</div>', unsafe_allow_html=True)
