@@ -652,7 +652,7 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
         with c_lcdm:
             compare_lcdm = st.toggle(
                 "Compare ΛCDM",
-                value=False,
+                value=True,
                 key="sdm_compare_lcdm",
                 help=r"Overlay the $\Lambda$CDM limit ($\log_{10}(\sigma_0 / \mathrm{cm}^2) = -44.0$, $\log_{10} f_\chi = -2.0$, $\log_{10}(m_\chi / \mathrm{eV}) = 7.5$) at the same astrophysical & cosmological parameters.",
             )
