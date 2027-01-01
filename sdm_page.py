@@ -167,6 +167,18 @@ div[data-testid="stSelectbox"] svg {
     color: #e2e8f0;
 }
 
+.sdm-physics-box {
+    background: rgba(30, 58, 138, 0.22);
+    border: 1px solid rgba(96, 165, 250, 0.28);
+    border-left: 4px solid rgba(96, 165, 250, 0.85);
+    border-radius: 10px;
+    padding: 22px 26px;
+    margin-top: 6px;
+    margin-bottom: 28px;
+    line-height: 1.65;
+    color: #e2e8f0;
+}
+
 .sdm-category-header {
     font-size: 1.8rem;
     font-weight: 600;
@@ -806,3 +818,35 @@ def render_sdm_page():
         for card in SDM_CARDS
     )
     st.markdown(f'<div class="sdm-cards-grid">{cards_html}</div>', unsafe_allow_html=True)
+
+    # ---------------- BOTTOM 3: BARYON-DM INTERACTION PHYSICS (BLUE BOX) ----------------
+    # --- Heat Transfer & Cosmic Timeline Box ---
+    st.markdown("""
+    <div style="
+        background-color: rgba(25, 22, 35, 0.75);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-left: 4px solid #E05A6D;
+        border-radius: 10px;
+        padding: 24px 28px;
+        margin-top: 20px;
+        margin-bottom: 32px;
+    ">
+        <h3 style="color: #F07184; margin-top: 0; margin-bottom: 12px; font-size: 1.3rem;">
+            Heat Transfer Across Cosmic Time
+        </h3>
+        <p style="color: #E5E7EB; font-size: 1rem; line-height: 1.7; margin-bottom: 0;">
+            Because cold dark matter is significantly colder than the ordinary baryon gas
+            (<i>T</i><sub>&chi;</sub> &lt; <i>T</i><sub>b</sub>), elastic scattering allows heat to flow
+            from the warmer baryons into the colder dark matter, cooling the gas below the standard
+            &Lambda;CDM adiabatic limit and deepening the 21-cm absorption trough <br> The timing of this effect
+            is governed by the steep <i>&sigma;</i>(<i>v</i>) &prop; <i>v</i><sup>&minus;4</sup> velocity
+            dependence: early on (<i>z</i> &gtrsim; 200), baryons remain locked to the CMB and particle
+            velocities are too high for strong scattering. As the universe expands, velocities drop and
+            scattering becomes most efficient during the <b>Dark Ages and early Cosmic Dawn</b>
+            (<i>z</i> &sim; 15&ndash;100), before X-ray heating from the first stars and galaxies eventually
+            takes over and warms the gas back up.
+        </p>
+    </div>
+    """,
+        unsafe_allow_html=True,
+    )
