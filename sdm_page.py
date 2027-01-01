@@ -41,47 +41,57 @@ def run_sdm_prediction(bundle_dir: str, theta_tuple: tuple, n_sigma: float = 1.0
 #    Format: (key, short_latex_label, default_val, tooltip_help)
 #    Min/max bounds are read directly from the loaded ONNX bundle config.json.
 # -------------------------------------------------------------------------
+# Emulator stores sigma_SDM = -log10(sigma_0 / cm^2) and f_chi = -log10(f_chi).
+# Flip those two signs in the UI so sliders show intuitive log10 values increasing left-to-right.
+NEGATED_UI_PARAMS = {"sigma_SDM", "f_chi"}
+
+
+def _ui_bounds(key: str, ranges: dict) -> tuple[float, float]:
+    lo, hi = float(ranges[key][0]), float(ranges[key][1])
+    return (-hi, -lo) if key in NEGATED_UI_PARAMS else (lo, hi)
+
+
 SDM_PARAM_GROUPS = [
     ("Dark Matter (SDM)", [
-        ("sigma_SDM", r"$\sigma_{\rm SDM}$", 42.5,
-         "Scattering Cross-Section (-log10(sigma_0 / cm^2)): Lower values mean stronger baryon-DM scattering (sigma ~ v^-4)."),
-        ("m_chi", r"$m_\chi$", 7.5,
-         "Dark Matter Mass (log10(m_chi / eV)): Ranges from 100 keV (5.0) to 10 GeV (10.0). Light DM cools the gas; heavy DM heats it."),
-        ("f_chi", r"$f_\chi$", 1.0,
-         "Interacting DM Fraction (-log10(f_chi)): Fraction of dark matter that scatters with baryons (0.0 = 100%, 1.0 = 10%, 2.0 = 1%)."),
+        ("sigma_SDM", r"$\log_{10}(\sigma_0 / \mathrm{cm}^2)$", -42.5,
+         r"Scattering Cross-Section ($\log_{10}(\sigma_0 / \mathrm{cm}^2)$): Rutherford-like cross-section $\sigma(v) = \sigma_0 (v/c)^{-4}$, spanning $10^{-44}$ ($-44$) to $10^{-41}\,\mathrm{cm}^2$ ($-41$). Higher (less negative) values mean stronger baryon–DM scattering."),
+        ("m_chi", r"$\log_{10}(m_\chi / \mathrm{eV})$", 7.5,
+         r"Dark Matter Mass ($\log_{10}(m_\chi / \mathrm{eV})$): Spans 5 orders of magnitude from $100\,\mathrm{keV}$ ($5.0$) to $10\,\mathrm{GeV}$ ($10.0$). Light DM ($m_\chi \lesssim 1\,\mathrm{GeV}$) cools the gas; heavy DM ($m_\chi \gtrsim \mathrm{few\,GeV}$) heats it via frictional drag."),
+        ("f_chi", r"$\log_{10}(f_\chi)$", -1.0,
+         r"Interacting DM Fraction ($\log_{10} f_\chi$): Fraction of dark matter that scatters with baryons, spanning $1\%$ ($-2.0$) to $100\%$ ($0.0$). Higher (less negative) values mean a larger interacting fraction and a stronger SDM effect."),
     ]),
     ("Astrophysics", [
-        ("F_STAR10", r"$f_{*,10}$", -1.5,
-         "Star Formation Efficiency (log10 f_{*,10}): Fraction of gas converted into stars in 10^10 M_sun halos."),
-        ("F_ESC10", r"$f_{esc,10}$", -1.5,
-         "Escape Fraction (log10 f_{esc,10}): Fraction of ionizing UV photons escaping into the IGM, driving reionization."),
-        ("L_X", r"$L_X/SFR$", 40.0,
-         "X-ray Luminosity (log10(L_X / SFR)): X-ray output per star formation rate, governing IGM heating."),
+        ("F_STAR10", r"$\log_{10} f_{*,10}$", -1.5,
+         r"Star Formation Efficiency ($\log_{10} f_{*,10}$): Fraction of gas converted into stars in $10^{10}\,M_\odot$ halos."),
+        ("F_ESC10", r"$\log_{10} f_{\mathrm{esc},10}$", -1.5,
+         r"Escape Fraction ($\log_{10} f_{\mathrm{esc},10}$): Fraction of ionizing UV photons escaping into the IGM, driving reionization."),
+        ("L_X", r"$\log_{10}(L_X / \mathrm{SFR})$", 40.0,
+         r"X-ray Luminosity ($\log_{10}(L_X / \mathrm{SFR})$ in $\mathrm{erg\,s^{-1}\,M_\odot^{-1}\,yr}$): X-ray output per star formation rate, governing IGM heating."),
     ]),
     ("Cosmology", [
         ("OMm", r"$\Omega_m$", 0.3111,
-         "Matter Density Parameter (Omega_m): Total matter density of the universe (Planck 2018 prior)."),
+         r"Matter Density Parameter ($\Omega_m$): Total matter density of the universe (Planck 2018 prior)."),
         ("hlittle", r"$h$", 0.6766,
-         "Hubble Parameter (h = H0 / 100 km/s/Mpc): Controls cosmic expansion rate and derived Omega_b = 0.02242 / h^2."),
+         r"Hubble Parameter ($h = H_0 / 100\,\mathrm{km\,s^{-1}\,Mpc^{-1}}$): Controls cosmic expansion rate and derived $\Omega_b = 0.02242 / h^2$."),
     ]),
 ]
 
 # 3 SDM Parameter Cards (deep crimson / ruby palette)
 SDM_CARDS = [
     {
-        "title": "Scattering Cross-Section (<i>&sigma;</i><sub>SDM</sub>)",
+        "title": "Scattering Cross-Section (<i>&sigma;</i><sub>0</sub>)",
         "desc": (
-            "Parameterized as &minus;log<sub>10</sub>(&sigma;<sub>0</sub> / cm<sup>2</sup>) for a Rutherford-like "
+            "Parameterized as log<sub>10</sub>(&sigma;<sub>0</sub> / cm<sup>2</sup>) for a Rutherford-like "
             "velocity-dependent cross-section <span style=\"white-space: nowrap;\">&sigma;(<i>v</i>) = &sigma;<sub>0</sub> (<i>v</i>/<i>c</i>)<sup>&minus;4</sup></span>, "
-            "spanning 10<sup>&minus;41</sup> (41.0) down to 10<sup>&minus;44</sup> cm<sup>2</sup> (44.0).<br> "
-            "Lower values correspond to a larger cross-section and stronger baryon&ndash;DM thermal and momentum coupling."
+            "spanning 10<sup>&minus;44</sup> (&minus;44.0) up to 10<sup>&minus;41</sup> cm<sup>2</sup> (&minus;41.0).<br> "
+            "Higher (less negative) values correspond to a larger cross-section and stronger baryon&ndash;DM thermal and momentum coupling."
         ),
         "color": "rgba(153, 27, 27, 0.38)",
     },
     {
         "title": "Dark Matter Mass (<i>m</i><sub>&chi;</sub>)",
         "desc": (
-            "Parameterized as log<sub>10</sub>(<i>m</i><sub>&chi;</sub> / eV), spanning 100 keV (5.0) to 10 GeV (10.0).<br>"
+            "Parameterized as log<sub>10</sub>(<i>m</i><sub>&chi;</sub> / eV), spanning 5 orders of magnitude from 100 keV (5.0) to 10 GeV (10.0).<br>"
             "Sub-GeV particles (<i>m</i><sub>&chi;</sub> &lesssim; 1 GeV) predominantly cool the baryon gas, whereas "
             "heavier particles (<i>m</i><sub>&chi;</sub> &gtrsim; few GeV) increasingly heat it via relative-velocity frictional drag."
         ),
@@ -90,8 +100,8 @@ SDM_CARDS = [
     {
         "title": "Interacting DM Fraction (<i>f</i><sub>&chi;</sub>)",
         "desc": (
-            "Parameterized as &minus;log<sub>10</sub>(<i>f</i><sub>&chi;</sub>), spanning 100% (0.0) down to 1% (2.0).<br> "
-            "Sets the fraction of the dark matter budget participating in baryon scattering, modulating both the "
+            "Parameterized as log<sub>10</sub>(<i>f</i><sub>&chi;</sub>), spanning 1% (&minus;2.0) up to 100% (0.0).<br> "
+            "Higher (less negative) values set a larger fraction of the dark matter budget participating in baryon scattering, modulating both the "
             "interaction rate and the dark matter heat capacity and thus the depth of the global trough and the "
             "21-cm power spectrum boost."
         ),
@@ -576,8 +586,8 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
             if st.button("Reset Parameters", key="sdm_reset_btn"):
                 for _, group_items in SDM_PARAM_GROUPS:
                     for key, _, default_val, _ in group_items:
-                        lo, hi = ranges[key]
-                        st.session_state[f"sdm_slider_{key}"] = float(np.clip(default_val, lo, hi))
+                        ui_lo, ui_hi = _ui_bounds(key, ranges)
+                        st.session_state[f"sdm_slider_v2_{key}"] = float(np.clip(default_val, ui_lo, ui_hi))
 
             for group_name, group_items in SDM_PARAM_GROUPS:
                 st.markdown(
@@ -585,19 +595,23 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
                     unsafe_allow_html=True,
                 )
                 for key, label, default_val, help_txt in group_items:
-                    lo, hi = float(ranges[key][0]), float(ranges[key][1])
-                    s_key = f"sdm_slider_{key}"
+                    ui_lo, ui_hi = _ui_bounds(key, ranges)
+                    s_key = f"sdm_slider_v2_{key}"
                     if s_key not in st.session_state:
-                        st.session_state[s_key] = float(np.clip(default_val, lo, hi))
-                    params[key] = st.slider(
+                        st.session_state[s_key] = float(np.clip(default_val, ui_lo, ui_hi))
+                    else:
+                        st.session_state[s_key] = float(np.clip(st.session_state[s_key], ui_lo, ui_hi))
+                    ui_val = st.slider(
                         label=label,
-                        min_value=lo,
-                        max_value=hi,
-                        step=float((hi - lo) / 100.0),
+                        min_value=ui_lo,
+                        max_value=ui_hi,
+                        step=float((ui_hi - ui_lo) / 100.0),
                         format="%.4f" if key in ("OMm", "hlittle") else "%.2f",
                         help=help_txt,
                         key=s_key,
                     )
+                    # Convert negated UI log10 sliders back to internal emulator convention
+                    params[key] = -ui_val if key in NEGATED_UI_PARAMS else ui_val
 
             # Derived baryon density from fixed Planck 2018 Omega_b h^2
             omega_b = 0.02242 / (params["hlittle"] ** 2)
@@ -640,7 +654,7 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
                 "Compare ΛCDM",
                 value=False,
                 key="sdm_compare_lcdm",
-                help=r"Overlay the $\Lambda$CDM limit ($\sigma_{\rm SDM} = 44.0$, $f_\chi = 2.0$, $m_\chi = 7.5$) at the same astrophysical & cosmological parameters.",
+                help=r"Overlay the $\Lambda$CDM limit ($\log_{10}(\sigma_0 / \mathrm{cm}^2) = -44.0$, $\log_{10} f_\chi = -2.0$, $\log_{10}(m_\chi / \mathrm{eV}) = 7.5$) at the same astrophysical & cosmological parameters.",
             )
 
         # Run cached ONNX inference (~5-8 ms)
