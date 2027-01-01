@@ -1788,5 +1788,11 @@ elif selected_page == "About Us & Credits":
     """, unsafe_allow_html=True)
 
 elif selected_page == "Scattering Dark Matter":
-    from sdm_page import render_sdm_page
-    render_sdm_page()
+    import importlib
+    import sdm_page
+
+    _sdm_mtime = os.path.getmtime(sdm_page.__file__)
+    if getattr(sdm_page, "_loaded_mtime", None) not in (None, _sdm_mtime):
+        sdm_page = importlib.reload(sdm_page)
+    sdm_page._loaded_mtime = _sdm_mtime
+    sdm_page.render_sdm_page()

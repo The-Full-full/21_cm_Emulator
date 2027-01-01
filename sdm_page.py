@@ -264,6 +264,9 @@ def _build_sdm_plotly_dict(
     k_val: float,
     z_primary: bool = False,
     show_bands: bool = True,
+    lcdm_tb: np.ndarray | None = None,
+    lcdm_ps: np.ndarray | None = None,
+    lcdm_tk: np.ndarray | None = None,
 ) -> dict:
     """Build a 3-panel stacked Plotly figure as a plain dict with dual top/bottom axes."""
     freq_nodes = 1420.4 / (1.0 + z_nodes)
@@ -295,16 +298,26 @@ def _build_sdm_plotly_dict(
     c_glob_l = _finite_list(c_glob)
     c_ps_l = _finite_list(c_ps)
 
-    # Exact Y-axis ranges matching the Matplotlib version
+    # Exact Y-axis ranges matching the Matplotlib version (include ΛCDM baseline when shown)
     tb_min_val = float(np.min(tb_data))
     tb_max_val = float(np.max(tb_data))
+    if lcdm_tb is not None:
+        tb_min_val = min(tb_min_val, float(np.min(lcdm_tb)))
+        tb_max_val = max(tb_max_val, float(np.max(lcdm_tb)))
     tb_yrange = [min(-250.0, tb_min_val * 1.15), max(50.0, tb_max_val * 1.2 + 10.0)]
 
     valid_ps = ps_mean[np.isfinite(ps_mean)]
+    if lcdm_ps is not None:
+        valid_lcdm_ps = lcdm_ps[np.isfinite(lcdm_ps)]
+        if valid_lcdm_ps.size:
+            valid_ps = np.concatenate([valid_ps, valid_lcdm_ps])
     ps_top = max(1e4, float(np.max(valid_ps)) * 3.0) if valid_ps.size else 1e4
     ps_yrange_log = [-2.0, float(np.log10(ps_top))]
 
-    tk_top = max(1e4, float(np.max(tk_data)) * 2.0)
+    tk_max_val = float(np.max(tk_data))
+    if lcdm_tk is not None:
+        tk_max_val = max(tk_max_val, float(np.max(lcdm_tk)))
+    tk_top = max(1e4, tk_max_val * 2.0)
     tk_yrange_log = [-2.0, float(np.log10(tk_top))]
 
     data = []
@@ -325,6 +338,14 @@ def _build_sdm_plotly_dict(
         "hovertemplate": f"{hover_x}<br>δT<sub>b</sub> = %{{y:.2f}} mK<extra></extra>",
         "xaxis": "x", "yaxis": "y", "legend": "legend",
     })
+    if lcdm_tb is not None:
+        data.append({
+            "type": "scatter", "x": x_glob_l, "y": _finite_list(lcdm_tb), "customdata": c_glob_l,
+            "mode": "lines", "line": {"color": "#22d3ee", "width": 1.8, "dash": "dash"},
+            "name": "ΛCDM Baseline (δT<sub>b</sub>)",
+            "hovertemplate": f"{hover_x}<br>ΛCDM δT<sub>b</sub> = %{{y:.2f}} mK<extra></extra>",
+            "xaxis": "x", "yaxis": "y", "legend": "legend",
+        })
 
     # --- Panel 2: 21-cm Power Spectrum (Δ²₂₁) ---
     if show_bands:
@@ -343,6 +364,15 @@ def _build_sdm_plotly_dict(
         "hovertemplate": f"{hover_x}<br>Δ²<sub>21</sub> = %{{y:.3g}} mK²<extra></extra>",
         "xaxis": "x2", "yaxis": "y2", "legend": "legend2",
     })
+    if lcdm_ps is not None:
+        data.append({
+            "type": "scatter", "x": x_ps_l, "y": _finite_list(lcdm_ps), "customdata": c_ps_l,
+            "mode": "lines", "connectgaps": False,
+            "line": {"color": "#22d3ee", "width": 1.8, "dash": "dash"},
+            "name": "ΛCDM Baseline (Δ²<sub>21</sub>)",
+            "hovertemplate": f"{hover_x}<br>ΛCDM Δ²<sub>21</sub> = %{{y:.3g}} mK²<extra></extra>",
+            "xaxis": "x2", "yaxis": "y2", "legend": "legend2",
+        })
 
     # --- Panel 3: Thermal History (Tk, Ts, Tcmb) ---
     if show_bands:
@@ -367,6 +397,14 @@ def _build_sdm_plotly_dict(
         "hovertemplate": f"{hover_x}<br>T<sub>k</sub> = %{{y:.2f}} K<extra></extra>",
         "xaxis": "x3", "yaxis": "y3", "legend": "legend3",
     })
+    if lcdm_tk is not None:
+        data.append({
+            "type": "scatter", "x": x_glob_l, "y": _finite_list(lcdm_tk), "customdata": c_glob_l,
+            "mode": "lines", "line": {"color": "#22d3ee", "width": 1.6, "dash": "dash"},
+            "name": "T<sub>k</sub> (ΛCDM)",
+            "hovertemplate": f"{hover_x}<br>ΛCDM T<sub>k</sub> = %{{y:.2f}} K<extra></extra>",
+            "xaxis": "x3", "yaxis": "y3", "legend": "legend3",
+        })
     data.append({
         "type": "scatter", "x": x_glob_l, "y": _finite_list(ts_data), "customdata": c_glob_l,
         "mode": "lines", "line": {"color": "#f97316", "width": 2.0},
@@ -549,14 +587,14 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
                         key=s_key,
                     )
 
-            # Derived baryon density formatted cleanly in LaTeX
+            # Derived baryon density from fixed Planck 2018 Omega_b h^2
             omega_b = 0.02242 / (params["hlittle"] ** 2)
             st.markdown(
-                "<div style='font-size: 0.85rem; color: #94a3b8; margin-top: 10px;'>"
-                "Derived (Planck &Omega;<sub>b</sub><i>h</i><sup>2</sup>):</div>",
+                "<div style='font-size: 0.83rem; color: #94a3b8; margin-top: 10px;'>"
+                "Fixed by Planck 2018 (&Omega;<sub>b</sub><i>h</i><sup>2</sup> = 0.02242):</div>",
                 unsafe_allow_html=True,
             )
-            st.latex(rf"\small \Omega_b = \frac{{0.02242}}{{h^2}} = {omega_b:.5f}")
+            st.latex(rf"\small \Omega_b = \frac{{\Omega_b h^2}}{{h^2}} = {omega_b:.5f}")
 
     # ---------------- BUILD EXACT INPUT VECTOR IN EMULATOR ORDER ----------------
     theta_tuple = tuple(round(float(params[name]), 8) for name in emu.param_names)
@@ -567,7 +605,7 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
 
         k_ps = emu.k_ps
         default_k_idx = int(np.argmin(np.abs(k_ps - 0.23)))
-        c_axis, c_k, c_band = st.columns([1.4, 1.15, 0.85], vertical_alignment="center")
+        c_axis, c_k, c_band, c_lcdm = st.columns([1.25, 1.25, 0.80, 0.95], vertical_alignment="center")
         with c_axis:
             z_primary = st.toggle(
                 "Use Redshift (z) as Primary X-Axis",
@@ -585,6 +623,13 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
             )
         with c_band:
             show_bands = st.toggle("Show ±1σ Band", value=True, key="sdm_show_bands")
+        with c_lcdm:
+            compare_lcdm = st.toggle(
+                "Compare ΛCDM",
+                value=False,
+                key="sdm_compare_lcdm",
+                help="Overlay the ΛCDM limit (σ_SDM = 44.0, f_χ = 2.0, m_χ = 7.5) at the same astrophysical & cosmological parameters.",
+            )
 
         # Run cached ONNX inference (~5-8 ms)
         out = run_sdm_prediction(SDM_BUNDLE_DIR, theta_tuple, n_sigma=1.0)
@@ -610,6 +655,23 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
         ps_lo = np.where(ps_on, np.maximum(out["ps"]["lo"][0][:, k_idx], 1e-3), np.nan)
         ps_hi = np.where(ps_on, np.maximum(out["ps"]["hi"][0][:, k_idx], 1e-3), np.nan)
 
+        # Optional ΛCDM baseline at matching astrophysical & cosmological parameters
+        if compare_lcdm:
+            lcdm_params = dict(params)
+            lcdm_params["sigma_SDM"] = float(ranges["sigma_SDM"][1])
+            lcdm_params["m_chi"] = 7.5
+            lcdm_params["f_chi"] = float(ranges["f_chi"][1])
+            lcdm_tuple = tuple(round(float(lcdm_params[name]), 8) for name in emu.param_names)
+            lcdm_out = run_sdm_prediction(SDM_BUNDLE_DIR, lcdm_tuple, n_sigma=1.0)
+            lcdm_tb = lcdm_out["globals"]["mean"][0][:, 1]
+            lcdm_tk = lcdm_out["globals"]["mean"][0][:, 2]
+            lcdm_ps_on = lcdm_out["ps"]["on"][0][:, k_idx]
+            lcdm_ps = np.where(lcdm_ps_on, np.maximum(lcdm_out["ps"]["mean"][0][:, k_idx], 1e-3), np.nan)
+        else:
+            lcdm_tb = None
+            lcdm_ps = None
+            lcdm_tk = None
+
         # Build plain-dict Plotly figure (~2 ms)
         fig_dict = _build_sdm_plotly_dict(
             z_nodes=z_nodes, z_ps=z_ps,
@@ -621,14 +683,21 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
             k_val=float(k_ps[k_idx]),
             z_primary=z_primary,
             show_bands=show_bands,
+            lcdm_tb=lcdm_tb,
+            lcdm_ps=lcdm_ps,
+            lcdm_tk=lcdm_tk,
         )
 
         # Clean scientific readout bar (τ_reio and min δTb only)
+        lcdm_tb_note = (
+            f" <small style='color:#22d3ee;'>(&Lambda;CDM: {np.min(lcdm_tb):.1f} mK)</small>"
+            if lcdm_tb is not None else ""
+        )
         st.markdown(
             f"<div class='sdm-readout'>"
             f"<span>&tau;<sub>reio</sub> = <b>{tau_mean:.4f}</b> "
             f"<small style='color:#94a3b8;'>[{tau_lo:.4f}, {tau_hi:.4f}]</small></span>"
-            f"<span>min &delta;T<sub>b</sub> = <b>{np.min(tb_data):.1f} mK</b></span>"
+            f"<span>min &delta;T<sub>b</sub> = <b>{np.min(tb_data):.1f} mK</b>{lcdm_tb_note}</span>"
             f"</div>",
             unsafe_allow_html=True,
         )
