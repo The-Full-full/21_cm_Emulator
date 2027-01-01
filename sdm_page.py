@@ -72,7 +72,7 @@ SDM_CARDS = [
         "title": "Scattering Cross-Section (<i>&sigma;</i><sub>SDM</sub>)",
         "desc": (
             "Parameterized as &minus;log<sub>10</sub>(&sigma;<sub>0</sub> / cm<sup>2</sup>) for a Rutherford-like "
-            "velocity-dependent cross-section &sigma;(<i>v</i>) = &sigma;<sub>0</sub> (<i>v</i>/<i>c</i>)<sup>&minus;4</sup>, "
+            "velocity-dependent cross-section <span style=\"white-space: nowrap;\">&sigma;(<i>v</i>) = &sigma;<sub>0</sub> (<i>v</i>/<i>c</i>)<sup>&minus;4</sup></span>, "
             "spanning 10<sup>&minus;41</sup> (41.0) down to 10<sup>&minus;44</sup> cm<sup>2</sup> (44.0).<br> "
             "Lower values correspond to a larger cross-section and stronger baryon&ndash;DM thermal and momentum coupling."
         ),
@@ -605,7 +605,7 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
 
         k_ps = emu.k_ps
         default_k_idx = int(np.argmin(np.abs(k_ps - 0.23)))
-        c_axis, c_k, c_band, c_lcdm = st.columns([1.25, 1.25, 0.80, 0.95], vertical_alignment="center")
+        c_axis, c_k, c_band, c_lcdm = st.columns([1.20, 1.42, 0.78, 0.88], vertical_alignment="center")
         with c_axis:
             z_primary = st.toggle(
                 "Use Redshift (z) as Primary X-Axis",
@@ -628,7 +628,7 @@ def _render_sdm_explorer(emu: Emulator, ranges: dict):
                 "Compare ΛCDM",
                 value=False,
                 key="sdm_compare_lcdm",
-                help="Overlay the ΛCDM limit (σ_SDM = 44.0, f_χ = 2.0, m_χ = 7.5) at the same astrophysical & cosmological parameters.",
+                help=r"Overlay the $\Lambda$CDM limit ($\sigma_{\rm SDM} = 44.0$, $f_\chi = 2.0$, $m_\chi = 7.5$) at the same astrophysical & cosmological parameters.",
             )
 
         # Run cached ONNX inference (~5-8 ms)
@@ -780,7 +780,7 @@ def render_sdm_page():
             <p style="margin-bottom: 0;">
                 In standard &Lambda;CDM cosmology, dark matter interacts with baryons solely through gravity.
                 Models of <b>Scattering Dark Matter (SDM)</b> with a velocity-dependent cross-section
-                (<i>&sigma;</i>(<i>v</i>) = <i>&sigma;</i><sub>0</sub>(<i>v</i>/<i>c</i>)<sup>&minus;4</sup>)
+                <span style="white-space: nowrap;">(<i>&sigma;</i>(<i>v</i>) = <i>&sigma;</i><sub>0</sub>(<i>v</i>/<i>c</i>)<sup>&minus;4</sup>)</span>
                 allow cold dark matter to exchange heat and momentum with the baryon gas most efficiently
                 during the Dark Ages and Cosmic Dawn, when baryon&ndash;Dark Matter relative velocities reach their minimum.
                 Because these relative velocities vary across the universe, the steep <i>v</i><sup>&minus;4</sup>
