@@ -788,9 +788,9 @@ def render_sdm_page():
     st.markdown(
         """
         <div class="sdm-article-box">
-            <h4 style="color: #fca5a5; margin-top: 0;">Why 21-cm Cosmology Probes Scattering Dark Matter</h4>
+            <h3 style="color: #F07184; margin-top: 0; margin-bottom: 12px; font-size: 1.3rem;"> Why 21-cm Cosmology Probes Scattering Dark Matter</h4>
             <p style="margin-bottom: 0;">
-                In standard &Lambda;CDM cosmology, dark matter interacts with baryons solely through gravity.
+                In standard &Lambda;CDM cosmology, dark matter interacts with baryons solely through gravity.<br>
                 Models of <b>Scattering Dark Matter (SDM)</b> with a velocity-dependent cross-section
                 <span style="white-space: nowrap;">(<i>&sigma;</i>(<i>v</i>) = <i>&sigma;</i><sub>0</sub>(<i>v</i>/<i>c</i>)<sup>&minus;4</sup>)</span>
                 allow cold dark matter to exchange heat and momentum with the baryon gas most efficiently
