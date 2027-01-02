@@ -2,23 +2,31 @@ name: Wakeup Streamlit App
 
 on:
   schedule:
-    - cron: '0 */12 * * *'
+    # Run every 12 hours (at :17 past the hour to avoid GitHub's :00 cron congestion)
+    - cron: '17 */12 * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   ping_job:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.11'
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Install Playwright and Chromium
+        run: |
+          pip install --no-cache-dir playwright
+          playwright install chromium
+          playwright install-deps chromium
 
-      - name: Run ping script
+      - name: Wake up Streamlit app
         run: python ping_site.py
